@@ -31,6 +31,8 @@ jobs:
 
       - run: npm install --legacy-peer-deps
       - run: rm -rf android && npx cap add android
+      - name: Apply app icon
+        run: bash scripts/apply-icons.sh
 
       - name: Native config (Firebase file, AdMob id, version)
         env:
@@ -48,6 +50,10 @@ jobs:
           grep -n "versionCode\|APPLICATION_ID" android/app/build.gradle android/app/src/main/AndroidManifest.xml || true
 
       - run: npx cap sync android
+      - name: Show registered plugins
+        run: |
+          ls node_modules/@capacitor-firebase node_modules/@capacitor-community 2>&1 || true
+          cat android/app/src/main/assets/capacitor.plugins.json || true
       - run: grep -E "targetSdk|compileSdk|minSdk" android/variables.gradle
 
       - run: chmod +x android/gradlew && cd android && ./gradlew bundleRelease assembleRelease
@@ -76,3 +82,13 @@ jobs:
         with:
           name: tafaaul-apk
           path: app-release.apk
+
+      - name: Show key fingerprint
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          echo "$KS_B64" | base64 -d > k.jks
+          keytool -list -v -keystore k.jks -storepass "$KS_PASS" -alias "$KS_ALIAS" | grep -E "SHA1|SHA256"
+          rm -f k.jks
