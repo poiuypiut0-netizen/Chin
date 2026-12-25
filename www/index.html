@@ -562,6 +562,7 @@
     <button class="big" id="bLocal" type="button">لاعبان على نفس الجوال</button>
     <button class="big blue" id="bHist" type="button">📈 مبارياتي وتحليلها</button>
     <button class="big" id="bProf" type="button">👤 ملفي الشخصي</button>
+    <button class="big red" id="bGift" type="button" hidden>🎁 إهداء عملة (المطور)</button>
     <div class="tiles">
       <button class="tile" id="bShop" type="button"><svg viewBox="0 0 48 48" aria-hidden="true" stroke="#2a303a" stroke-width="2" stroke-linejoin="round"><rect x="8" y="21" width="32" height="21" rx="3" fill="#ffd54a"/><path d="M8 8H16L14 20H4Z" fill="#ff5f52"/><path d="M16 8H24V20H14Z" fill="#fff"/><path d="M24 8H32L34 20H24Z" fill="#ff5f52"/><path d="M32 8H40L44 20H34Z" fill="#fff"/><rect x="19" y="28" width="10" height="14" rx="2" fill="#2a303a"/><rect x="11" y="26" width="6" height="8" rx="1" fill="#fff"/><rect x="31" y="26" width="6" height="8" rx="1" fill="#fff"/></svg><span>المتجر</span></button>
       <button class="tile" id="bWheel" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#f0b429" stroke="#2a303a" stroke-width="2.5"/><path d="M24 24L24.0 7.0A17 17 0 0 1 36.0 12.0Z" fill="#ff5f52" stroke="#fff" stroke-width="1"/><path d="M24 24L36.0 12.0A17 17 0 0 1 41.0 24.0Z" fill="#00bff0" stroke="#fff" stroke-width="1"/><path d="M24 24L41.0 24.0A17 17 0 0 1 36.0 36.0Z" fill="#ffd54a" stroke="#fff" stroke-width="1"/><path d="M24 24L36.0 36.0A17 17 0 0 1 24.0 41.0Z" fill="#8e6bff" stroke="#fff" stroke-width="1"/><path d="M24 24L24.0 41.0A17 17 0 0 1 12.0 36.0Z" fill="#ff5f52" stroke="#fff" stroke-width="1"/><path d="M24 24L12.0 36.0A17 17 0 0 1 7.0 24.0Z" fill="#00bff0" stroke="#fff" stroke-width="1"/><path d="M24 24L7.0 24.0A17 17 0 0 1 12.0 12.0Z" fill="#ffd54a" stroke="#fff" stroke-width="1"/><path d="M24 24L12.0 12.0A17 17 0 0 1 24.0 7.0Z" fill="#8e6bff" stroke="#fff" stroke-width="1"/><circle cx="24" cy="24" r="5" fill="#2a303a"/><circle cx="24" cy="24" r="2" fill="#ffd54a"/></svg><span>عجلة الحظ</span></button>
@@ -637,6 +638,18 @@
       <p class="sub" id="boardMsg"></p>
       <button class="big blue" id="bBoardLogin" type="button">تسجيل الدخول</button>
       <div class="blist" id="boardList"></div>
+    </div>
+    <button class="link" data-back type="button">رجوع</button>
+  </div>
+
+  <div class="panel" id="vGift" hidden>
+    <div class="sheet">
+      <h2>🎁 إهداء عملة</h2>
+      <p class="sub">كود الصداقة يلكاه اللاعب بصفحة الأصدقاء.</p>
+      <input class="codein" id="gfCode" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="كود اللاعب" aria-label="كود اللاعب">
+      <input class="codein" id="gfAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="المبلغ" aria-label="المبلغ">
+      <button class="big blue" id="gfSend" type="button">إرسال</button>
+      <p class="sub" id="gfMsg" role="status"></p>
     </div>
     <button class="link" data-back type="button">رجوع</button>
   </div>
@@ -1352,7 +1365,7 @@
 
   /* ---------- menu ---------- */
   function view(v) {
-    ['Home', 'Online', 'Lobby', 'Shop', 'Wheel', 'Board', 'Acct', 'Cup', 'Friends', 'Clan', 'Hist', 'Prof'].forEach(function (n) { $('v' + n).hidden = (n !== v); });
+    ['Home', 'Online', 'Lobby', 'Shop', 'Wheel', 'Board', 'Acct', 'Cup', 'Friends', 'Clan', 'Hist', 'Prof', 'Gift'].forEach(function (n) { $('v' + n).hidden = (n !== v); });
     $('menu').hidden = false;
     paintTop();
     if (v === 'Shop') renderShop();
@@ -1445,7 +1458,58 @@
       rq: rqG, fg: f ? f.g : -1, fw: f ? f.w : 0, fy: f ? f.y : '', ch: myMsg, did: myId }).catch(function () {});
   }
   var hostWaiting = false, matchTimer = 0;
+  var warFoeId = '', warSlot = '', warPoll = 0;
+  function cancelWar() {
+    clearInterval(warPoll); warPoll = 0;
+    if (warSlot && room && room.transact) {
+      var path = warSlot, me = room.id; warSlot = '';
+      room.transact(path, function (cur) { if (cur === null) return null; return cur.id === me ? null : undefined; }).catch(function () {});
+      room.cancelDrop(path);
+    }
+  }
+  /* كل قبيلة إلها خانة انتظار. اللاعب ياخذ خانة القبيلة الخصم، وإذا فاضية ينتظر بخانة قبيلته */
+  function findWar(mine, foe) {
+    if (!room || !room.transact) { toast('اللعب أونلاين غير متاح هسه'); return; }
+    leaveRoom();
+    var base = 'matchmaking/war/' + weekId() + '/', me = room.id, myCode = randCode();
+    showLobby('حرب القبائل ⚔️', 'ندوّر على مقاتل من القبيلة الخصم…');
+    $('lobBox').hidden = true; $('bCopy').hidden = true;
+    function fail() { leaveRoom(); toast('تعذّر البحث، حاول مرة ثانية'); view('Clan'); }
+    function take(done) {
+      var got = null;
+      room.transact(base + foe, function (cur) {
+        got = null;
+        if (cur && cur.id !== me && cur.code) { got = cur; return null; }
+        return cur;
+      }).then(function (r) { done(r.committed ? got : null); }).catch(function () { done(null); });
+    }
+    function join(t) {
+      cancelWar();
+      enterRoom(t.code, false, 2, true); warFoeId = foe;
+      matchTimer = setTimeout(function () { if (!gameShown && code === t.code) findWar(mine, foe); }, 9000);
+    }
+    take(function (t) {
+      if ($('menu').hidden || $('vLobby').hidden) return;
+      if (t) { join(t); return; }
+      var busy = false;
+      room.transact(base + mine, function (cur) {
+        busy = !!(cur && cur.id !== me);
+        return busy ? undefined : { id: me, code: myCode };
+      }).then(function (r) {
+        if ($('vLobby').hidden) return;
+        if (!r.committed) { if (busy) { toast('عضو من قبيلتك ينتظر هسه، جرّب بعد شوي'); view('Clan'); } else fail(); return; }
+        enterRoom(myCode, true, 0, true); warFoeId = foe; warSlot = base + mine;
+        room.dropOnDisconnect(warSlot);
+        /* لو الطرفين انتظروا بنفس اللحظة، وحدة من القبيلتين تروح للثانية */
+        if (mine < foe) warPoll = setInterval(function () {
+          if (gameShown) return;
+          take(function (t2) { if (t2 && !gameShown && warPoll) join(t2); });
+        }, 3000);
+      }).catch(fail);
+    });
+  }
   function cancelWaiting() {
+    cancelWar();
     clearTimeout(matchTimer);
     if (hostWaiting && room && room.transact) {
       hostWaiting = false;
@@ -1458,7 +1522,7 @@
   function leaveRoom() {
     cancelWaiting();
     if (room && code) { try { room.presence({ u: null, nm: null, code: null, seat: null, g: null, log: null, vfx: null, fr: null, rq: null, fg: null, fw: null, fy: null, ch: null, did: null }).catch(function () {}); } catch (e) {} }
-    code = ''; seat = 0; gameShown = false; lastOpp = false; oppU = ''; oppNm = '';
+    code = ''; seat = 0; warFoeId = ''; gameShown = false; lastOpp = false; oppU = ''; oppNm = '';
     rqG = -1; myFin = null; myMsg = ''; lastMsgRecv = ''; chatLog = []; oppId = ''; hideOpp = false; $('bubTop') && ($('bubTop').hidden = true); clearTimeout(offT); offT = 0;
     var ep = $('emoP'); if (ep) ep.hidden = true;
   }
@@ -1570,6 +1634,7 @@
       if (!gameShown) {
         gameShown = true;
         if (hostWaiting && room && room.cancelDrop) { room.cancelDrop('matchmaking/waiting'); hostWaiting = false; clearTimeout(matchTimer); }
+        cancelWar();
         $('menu').hidden = true;
         toast('لقينا خصم! ' + (cur === seat ? 'تبدأ أنت' : 'يبدأ هو'));
         sfx.place();
@@ -1757,7 +1822,7 @@
   function today() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
   function loadProfile() {
     var d = { points: 0, owned: {}, skin: 'circle', flag: '', wins: 0, games: 0, spinDay: '', spins: 0, daily: '', upd: 0, linked: '',
-      theme: 'default', vfx: 'spark', frame: 'none', snd: 'default', ins: 0, resc: '', stk: null, done: '', cups: 0, st: null };
+      theme: 'default', vfx: 'spark', frame: 'none', snd: 'default', ins: 0, resc: '', stk: null, done: '', cups: 0, st: null, got: null };
     try {
       var s = JSON.parse(localStorage.getItem(PKEY) || 'null');
       if (s && typeof s === 'object') for (var k in d) if (s[k] !== undefined) d[k] = s[k];
@@ -1825,13 +1890,14 @@
       }
       P.linked = u.uid;
       fixEquip(); saveP(); renderShop();
+      listenGifts();
     }).catch(function () { toast('تعذّر مزامنة حسابك. تأكد من قواعد Firebase'); });
   }
   function initAuth() {
     if (!authOK()) return;
     try {
       firebase.auth().onAuthStateChanged(function (u) {
-        user = u || null; paintTop(); socialStart();
+        user = u || null; paintTop(); socialStart(); giftStart();
         if (user) pullCloud();
         if (!$('vBoard').hidden) loadBoard();
         if (!$('vAcct').hidden) paintAcct();
@@ -2676,9 +2742,32 @@
     go(rvAt + 1);
   });
   $('rvClose').addEventListener('click', function () { stopReview(); rvLine = null; rvTry = null; $('rv').hidden = true; });
+  var FREE_RV = 2, rvAsking = false;
+  function rvUse() {
+    var day = new Date().toDateString(), u = null;
+    try { u = JSON.parse(localStorage.getItem('cr-rv')); } catch (e) {}
+    if (!u || u.day !== day) u = { day: day, free: 0, open: (u && u.open) || [] };
+    return u;
+  }
+  function rvKeep(u, key) {
+    u.open = [key].concat(u.open).slice(0, 20);
+    try { localStorage.setItem('cr-rv', JSON.stringify(u)); } catch (e) {}
+  }
   function openReview(game) {
     var gm = game && game.log ? game : lastGame;
-    if (!gm) return;
+    if (!gm || rvAsking) return;
+    var key = gm.first + ':' + gm.log, u = rvUse();
+    if (u.open.indexOf(key) >= 0) { showReview(gm); return; }
+    if (u.free < FREE_RV) { u.free++; rvKeep(u, key); showReview(gm); toast('تحليل مجاني، باقي اليوم ' + (FREE_RV - u.free)); return; }
+    if (!window.confirm('خلصت التحليلين المجانيين لهذا اليوم. تشاهد إعلان حتى تفتح التحليل؟')) return;
+    rvAsking = true;
+    Ads.rewarded().then(function (ok) {
+      rvAsking = false;
+      if (!ok) { toast(isNative() ? 'الإعلان مو جاهز الحين، جرّب بعد شوي' : 'ما كمل الإعلان'); return; }
+      rvKeep(rvUse(), key); showReview(gm);
+    }).catch(function () { rvAsking = false; });
+  }
+  function showReview(gm) {
     rvSteps = []; rvAt = 0; rvHeat = false;
     $('rv').hidden = false; $('rvLoad').hidden = false; $('rvTabs').hidden = true; $('rvSum').hidden = true; $('rvMoves').hidden = true;
     $('rvBarFill').style.width = '0'; $('rvPct').textContent = 'يحضّر التحليل…';
@@ -2751,9 +2840,10 @@
       if (myClan) {
         var cid = myClan, uid = user.uid, foe = oppU;
         var m = dbRef('clans/' + cid + '/members/' + uid + '/pts'); if (m) m.transaction(function (v) { return (v || 0) + 3; }).catch(function () {});
-        /* الفوز على واحد من نفس القبيلة ما ينحسب بالحرب */
-        Promise.all([val('wars/' + weekId() + '/' + cid + '/name'), foe ? val('clans/' + cid + '/members/' + foe) : null]).then(function (a) {
-          if (a[0] && !a[1]) return dbRef('wars/' + weekId() + '/' + cid + '/pts/' + uid).transaction(function (v) { return (v || 0) + 1; });
+        /* نقطة الحرب تنحسب بس بمباراة حرب ضد عضو من القبيلة الخصم */
+        var rival = warFoeId;
+        if (rival && foe) Promise.all([val('wars/' + weekId() + '/' + cid + '/name'), val('clans/' + rival + '/members/' + foe)]).then(function (a) {
+          if (a[0] && a[1]) return dbRef('wars/' + weekId() + '/' + cid + '/pts/' + uid).transaction(function (v) { return (v || 0) + 1; });
         }).catch(function () {});
       }
     }
@@ -2937,7 +3027,8 @@
       v.appendChild(d);
     });
     box.appendChild(v);
-    note(box, (a > b ? 'أنتم متقدمين 🔥' : a < b ? 'الخصم متقدم، شدوا حيلكم' : 'تعادل') + ' · كل فوز أونلاين = نقطة حرب. تنتهي ويا نهاية الأسبوع.');
+    btn(box, '⚔️ قاتل القبيلة الخصم', function () { withRoom(function () { findWar(id, foe); }); });
+    note(box, (a > b ? 'أنتم متقدمين 🔥' : a < b ? 'الخصم متقدم، شدوا حيلكم' : 'تعادل') + ' · كل فوز على عضو من القبيلة الخصم = نقطة حرب. تنتهي ويا نهاية الأسبوع.');
   }
   function paintClan() {
     var box = $('clBody'); if (needLogin(box)) return;
@@ -3099,10 +3190,57 @@
     }).catch(function () { note(box, 'تعذّر تحميل الملف.'); });
   }
 
+  /* ---------- هدايا العملة (الإرسال للمطور فقط، وقواعد Firebase هي اللي تمنع غيره) ---------- */
+  var isDev = false, giftRef = null, devArmed = '';
+  function giftStart() {
+    if (giftRef) { giftRef.off(); giftRef = null; }
+    isDev = false; $('bGift').hidden = true;
+    if (!user) return;
+    var u = user, r = dbRef('adminCheck'); if (!r) return;
+    r.once('value').then(function () { if (user === u) { isDev = true; $('bGift').hidden = false; } }).catch(function () {});
+  }
+  /* تبدي بعد مزامنة الحساب حتى ما تنمسح الهدية بالرصيد القديم */
+  function listenGifts() {
+    if (!user) return;
+    if (giftRef) giftRef.off();
+    var uid = user.uid; giftRef = dbRef('gifts/' + uid); if (!giftRef) return;
+    giftRef.on('value', function (snap) {
+      var sum = 0, ids = [];
+      snap.forEach(function (x) {
+        var v = x.val(), id = x.key;
+        if (!v || typeof v.amt !== 'number' || !(v.amt > 0)) return;
+        P.got = P.got || {};
+        if (!P.got[id]) { P.got[id] = 1; sum += Math.floor(v.amt); }
+        ids.push(id);
+      });
+      if (sum) { P.points += sum; saveP(); sfx.win(); setTimeout(function () { toast('🎁 وصلتك هدية: +' + sum + ' ys'); }, 900); }
+      ids.forEach(function (id) { dbRef('gifts/' + uid + '/' + id).remove().catch(function () {}); });
+    });
+  }
+  function sendGift() {
+    if (!isDev) return;
+    var code_ = $('gfCode').value.trim().toUpperCase(), amt = Number($('gfAmt').value), out = $('gfMsg'), b = $('gfSend');
+    if (!/^[A-Z0-9]{6}$/.test(code_)) { out.textContent = 'اكتب كود الصداقة مال اللاعب (٦ خانات)'; return; }
+    if (!(amt >= 1 && amt <= 1000000000 && amt % 1 === 0)) { out.textContent = 'اكتب مبلغ صحيح من ١ إلى مليار'; return; }
+    val('codes/' + code_).then(function (uid) {
+      if (!uid) { out.textContent = 'ما لقينا لاعب بهالكود'; return; }
+      return val('public/' + uid).then(function (pub) {
+        var name = clean(String((pub && pub.name) || 'لاعب')), key = uid + ':' + amt;
+        if (devArmed !== key) { devArmed = key; out.textContent = 'ترسل ' + amt + ' إلى ' + name + '؟ اضغط إرسال مرة ثانية'; return; }
+        devArmed = ''; b.disabled = true;
+        return dbRef('gifts/' + uid + '/' + Date.now() + newId()).set({ amt: amt, t: Date.now() }).then(function () {
+          b.disabled = false; $('gfAmt').value = ''; out.textContent = '✓ انرسلت ' + amt + ' إلى ' + name;
+        });
+      });
+    }).catch(function () { b.disabled = false; out.textContent = 'تعذّر الإرسال. تأكد من قواعد Firebase ومن حسابك'; });
+  }
+  $('bGift').addEventListener('click', function () { $('gfMsg').textContent = ''; devArmed = ''; view('Gift'); });
+  $('gfSend').addEventListener('click', sendGift);
+
   /* عند حذف الحساب */
   function socialCleanup(uid) {
     return Promise.all([val('friends/' + uid), val('userClan/' + uid)]).then(function (a) {
-      var jobs = [dbRef('public/' + uid), dbRef('codes/' + makeCode(uid)), dbRef('requests/' + uid), dbRef('friends/' + uid), dbRef('invites/' + uid), dbRef('userClan/' + uid), dbRef('stats/' + uid), dbRef('tourney/' + weekId() + '/' + uid)];
+      var jobs = [dbRef('public/' + uid), dbRef('codes/' + makeCode(uid)), dbRef('requests/' + uid), dbRef('friends/' + uid), dbRef('invites/' + uid), dbRef('userClan/' + uid), dbRef('stats/' + uid), dbRef('gifts/' + uid), dbRef('tourney/' + weekId() + '/' + uid)];
       Object.keys(a[0] || {}).forEach(function (f) { jobs.push(dbRef('friends/' + f + '/' + uid)); });
       var cid = a[1];
       var out = jobs.map(function (r) { return r.remove().catch(function () {}); });
